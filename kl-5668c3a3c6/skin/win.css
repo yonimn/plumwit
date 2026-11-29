@@ -34,6 +34,9 @@
 .kl-banner .kl-b-s{font-size:13px;font-weight:700;color:var(--kl-ink-soft);margin-top:2px}
 .kl-banner .kl-b-ico{width:34px;height:46px;flex:none}
 .kl-banner .primary{min-width:104px}
+.kl-banner .kl-b-txt{min-width:0}
+/* 320-340px phones (polish 2026-11-29): Next overflowed the banner at 320 px; tighter banner, same look */
+@media (max-width:340px){.kl-banner{gap:8px;padding:8px 8px 8px 12px}.kl-banner .kl-b-h{font-size:17px}.kl-banner .kl-b-ico{width:28px;height:38px}.kl-banner .primary{min-width:84px}}
 .kl-banner:not(.kl-armed) button{pointer-events:none}
 @keyframes klBanner{from{opacity:0;transform:translateY(18px) scale(.96)}to{opacity:1;transform:none}}
 .kl-won #status{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}  /* stays aria-live for screen readers */
