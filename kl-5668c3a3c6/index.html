@@ -294,11 +294,14 @@ function nextKind(lv,tray,cur){const ks=kindsOf(lv),c=trayCounts(lv,tray);if(cur
   for(let j=1;j<=ks.length;j++){const t=ks[(i+j+ks.length)%ks.length];if(c[t]>0)return t;}return ks.indexOf(cur)>=0?cur:ks[0];}
 // Play order = LEVELS order (data "order"; ids are NOT in play order since pass C2: N22 plays before N21). Saves are keyed by id.
 // Open = first level, or the level before it in play order is solved, or it is solved itself (a solved level is never locked).
-function isUnlocked(i,solvedIds,unlockAll){return !!unlockAll||i===0||solvedIds.has(LEVELS[i].id)||solvedIds.has(LEVELS[i-1].id);}
+// C4: a level with a saved in-progress board (boardIds) is open too, so an old save can finish a board it started (e.g. N21, now L22). Never marks it solved.
+function isUnlocked(i,solvedIds,unlockAll,boardIds){return !!unlockAll||i===0||solvedIds.has(LEVELS[i].id)||solvedIds.has(LEVELS[i-1].id)||!!(boardIds&&boardIds.has(LEVELS[i].id));}
+// ids with a saved in-progress board (not a "cleared" tombstone)
+function boardIdsOf(prog){const o=new Set();const B=prog&&prog.boards;if(B)for(const[k,b]of Object.entries(B))if(b&&!b.cleared&&b.placed&&typeof b.placed==="object")o.add(k);return o;}
 // Continue / Play: the first open, unsolved level in play order (an old save may have a gap that the swap moved earlier); all solved -> L1.
-function continueTarget(solvedIds,unlockAll){const i=LEVELS.findIndex((lv,j)=>isUnlocked(j,solvedIds,unlockAll)&&!solvedIds.has(lv.id));return i<0?0:i;}
+function continueTarget(solvedIds,unlockAll,boardIds){const i=LEVELS.findIndex((lv,j)=>isUnlocked(j,solvedIds,unlockAll,boardIds)&&!solvedIds.has(lv.id));return i<0?0:i;}
 // Win "Next": the next level in play order; after the last level, the done screen only when every level is solved, else the first unsolved open level.
-function nextTarget(cur,solvedIds,unlockAll){if(cur+1<LEVELS.length)return cur+1;return LEVELS.every(l=>solvedIds.has(l.id))?"done":continueTarget(solvedIds,unlockAll);}
+function nextTarget(cur,solvedIds,unlockAll,boardIds){if(cur+1<LEVELS.length)return cur+1;return LEVELS.every(l=>solvedIds.has(l.id))?"done":continueTarget(solvedIds,unlockAll,boardIds);}
 // Attack helpers for the always-on attack preview (L1-26).
 // attackSet: every square attacked by the placed pieces (pieces block lines, numbers don't).
 function attackSet(lv,placed){const out=new Set();for(const k in placed){const[r,c]=k.split(",").map(Number);for(const a of attacks(placed[k],r,c,lv.size,placed))out.add(a);}return out;}
@@ -426,7 +429,7 @@ function debugUsed(search,debug){if(!debug)return false;const Q=typeof search===
 function readDebugParams(search,debug){if(!debug)return{unlockAll:false,level:0,screen:null,state:null,hint:0};
   const Q=typeof search==="string"?new URLSearchParams(search):search;
   return{unlockAll:Q.get("unlock")==="all",level:+Q.get("level")||0,screen:Q.get("screen"),state:Q.get("state"),hint:+Q.get("hint")||0};}
-if(typeof module!=="undefined")module.exports={continueTarget,nextTarget,kindsOf,isMixed,chapterOf,trayCounts,nextKind,clashMsg,usesFocusMarks,SECTIONS,normSound,mergeSound,FOCUS_MARKS,boardFits,dotMode,clashText,isQuickTap,attackMarks,debugUsed,TAP_MS,BOARD_CAP,boardFor,setBoard,GAME_TITLE,attackSet,previewAttacks,clashLines,clueDots,clueState,hintKind,adReveal,hintFocusOf,FREE_HINT_LEVELS,attacks,evaluate,LEVELS,applyHint,isUnlocked,loadProgress,saveProgress,mergeProgress,STORE_KEY,OLD_KEY,isFirstOfPiece,KL_DEBUG,readDebugParams,initialBoard};
+if(typeof module!=="undefined")module.exports={boardIdsOf,continueTarget,nextTarget,kindsOf,isMixed,chapterOf,trayCounts,nextKind,clashMsg,usesFocusMarks,SECTIONS,normSound,mergeSound,FOCUS_MARKS,boardFits,dotMode,clashText,isQuickTap,attackMarks,debugUsed,TAP_MS,BOARD_CAP,boardFor,setBoard,GAME_TITLE,attackSet,previewAttacks,clashLines,clueDots,clueState,hintKind,adReveal,hintFocusOf,FREE_HINT_LEVELS,attacks,evaluate,LEVELS,applyHint,isUnlocked,loadProgress,saveProgress,mergeProgress,STORE_KEY,OLD_KEY,isFirstOfPiece,KL_DEBUG,readDebugParams,initialBoard};
 // ---- UI ----
 if(typeof document!=="undefined"){
 // The ONE place pieces are drawn. Inline SVG silhouettes (fill currentColor) so Android WebView never shows empty glyph boxes.
@@ -449,7 +452,7 @@ const prog=loadProgress(localStorage);
 saveProgress(localStorage,prog); // re-read / merge on boot
 let solvedSet=new Set(prog.solved),cur=0,placed={},tray=[],sel=null,locked=new Set(),flashKey=null,introStep=0,introReturn="select",lastHint=false,suppressSave=false;
 function save(){if(suppressSave)return;saveProgress(localStorage,prog);solvedSet=new Set(prog.solved);}
-const unlocked=i=>isUnlocked(i,solvedSet,unlockAll);
+const unlocked=i=>isUnlocked(i,solvedSet,unlockAll,boardIdsOf(prog));
 const $=id=>document.getElementById(id);
 const token=(name,fallback)=>{const v=getComputedStyle(document.documentElement).getPropertyValue(name).trim();return v||fallback;};
 const SHOW_TITLE=(KL_DEBUG&&Q.get("name"))||GAME_TITLE; // ?name= is a review-only override (KL_DEBUG) to try a rename, e.g. Checkglow
@@ -526,7 +529,7 @@ function showSelect(){const host=$("sections");host.innerHTML="";
     card.appendChild(g);host.appendChild(card);}
   $("selfoot").textContent="Solve a level to unlock the next."+(prog.hints?" Hints used: "+prog.hints+".":"");
   show("select");}
-function playNext(){start(continueTarget(solvedSet,unlockAll));}
+function playNext(){start(continueTarget(solvedSet,unlockAll,boardIdsOf(prog)));}
 // -- in-page confirm (never window.confirm) --
 let cfAction=null;
 let cfStatus=null;
@@ -606,9 +609,9 @@ function render(){const lv=LEVELS[cur],n=lv.size,ev=evaluate(lv,placed),b=$("boa
   else tray.forEach((t,i)=>{const p=document.createElement("button");p.className="tp"+(i===sel?" sel":"");p.innerHTML=pieceHTML(t);
     p.setAttribute("aria-label",PIECE_NAME[t]);p.onclick=()=>{sel=sel===i?null:i;note="";render();};tr.appendChild(p);});
   // WIN MOMENT (skin/win.js): ripple from the last placed piece, board glow, banner with Next. Plays once per solve; re-renders settle.
-  if(ev.solved&&window.KLWin){const wo={origin:focusKey,sub:"Level "+(cur+1)+" \u00B7 "+lv.title,nextLabel:nextTarget(cur,solvedSet,unlockAll)==="done"?"Finish":"Next",onNext:()=>$("next").click(),after:$("status")};
+  if(ev.solved&&!solvedSet.has(lv.id)){solvedSet.add(lv.id);prog.solved=[...solvedSet];} // C4: before the win banner label (first-time L50 = "Finish")
+  if(ev.solved&&window.KLWin){const wo={origin:focusKey,sub:"Level "+(cur+1)+" \u00B7 "+lv.title,nextLabel:nextTarget(cur,solvedSet,unlockAll,boardIdsOf(prog))==="done"?"Finish":"Next",onNext:()=>$("next").click(),after:$("status")};
     if(winFor!==lv.id){winFor=lv.id;KLWin.play(b,wo);}else KLWin.settle(b,wo);}
-  if(ev.solved&&!solvedSet.has(lv.id)){solvedSet.add(lv.id);prog.solved=[...solvedSet];}
   persistBoard(lv,ev);save();
   const st=$("status");st.className=ev.solved?"win":"";
   if(ev.solved)st.innerHTML="Solved! "+ICO.spark;
@@ -616,7 +619,7 @@ function render(){const lv=LEVELS[cur],n=lv.size,ev=evaluate(lv,placed),b=$("boa
     tray.length&&mixed?"Tap a square to place a "+nm+". Tap a piece to take it back.":
     tray.length?(sel!==null?"Now tap a square for this "+nm+".":"Tap a square to place a "+nm+". Tap a "+nm+" again to take it back."):"All placed: check the numbers.";
   $("next").classList.toggle("hidden",!ev.solved);$("hint").classList.toggle("hidden",ev.solved);$("hintLabel").textContent=hintLabel();
-  $("next").textContent=nextTarget(cur,solvedSet,unlockAll)==="done"?"Finish":"Next";
+  $("next").textContent=nextTarget(cur,solvedSet,unlockAll,boardIdsOf(prog))==="done"?"Finish":"Next";
   if(hoverKey&&!placed[hoverKey])setPreview(hoverKey,true);else hoverKey=null;}
 function hint(){const lv=LEVELS[cur];if(evaluate(lv,placed).solved)return;const kind=hintKind(cur,hs);
   // Rewarded placeholder: always player-started Yes/No, never auto-plays. The real build plays kl_rewarded_hint / kl_rewarded_reveal2 on Yes.
@@ -634,7 +637,7 @@ function applyDebugHints(k){for(let h=k;h>0;h--){const lv=LEVELS[cur];if(evaluat
   note="Hint: this "+PIECE_NAME[mv.t]+" is right, so it stays put."+(mv.removed.length?" Took back "+mv.removed.length+" clashing piece"+(mv.removed.length>1?"s":"")+".":"");}render();}
 $("hint").onclick=hint; // REWARDED-AD SPOT: the "ad" branch of hint(); no interstitials anywhere in the prototype.
 function showDone(){$("donehints").textContent=prog.hints?"Hints used: "+prog.hints+".":"No hints used!";show("done");}
-$("next").onclick=()=>{const t=nextTarget(cur,solvedSet,unlockAll);if(t==="done")showDone();else start(t);};
+$("next").onclick=()=>{const t=nextTarget(cur,solvedSet,unlockAll,boardIdsOf(prog));if(t==="done")showDone();else start(t);};
 // Restart clears the pieces but keeps this level's hint state (a Restart never refills free hints)
 function doRestart(){const lv=LEVELS[cur];locked=new Set();if(boardFor(prog,lv.id)){setBoard(prog,lv.id,hs.free||hs.ad?{placed:{},locked:[],tray:freshTray(lv),hs}:null);save();}start(cur);}
 $("restart").onclick=()=>{if(Object.keys(placed).length&&!evaluate(LEVELS[cur],placed).solved)askConfirm("Clear the board and start this level again?","Restart",doRestart);else doRestart();};
