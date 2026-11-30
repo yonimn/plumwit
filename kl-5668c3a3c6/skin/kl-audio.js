@@ -1,4 +1,4 @@
-/* Knight Lights sound effects + generative music (pass A, 2026-11-30, Designer).
+/* Knight Lights sound effects + generative music (pass A, 2026-11-30, Designer; pass B: moved to skin/, king + mixed modes, guarded first-tap unlock).
    Self-made with the Web Audio API: no audio files, no samples, no third-party assets, $0.
    - Nothing is created on load. The AudioContext is created (or resumed) only inside the first user gesture (pointerup / keydown / click).
    - Every public call is wrapped in try/catch: no AudioContext, a throwing context or a blocked resume = the game plays silently.
@@ -6,12 +6,13 @@
    - Music: "Lantern Night" - a slow music-box pluck wandering a pentatonic scale (seeded random walk, long rests) over a warm
      pad that moves through I-vi-IV-V every 8-16 bars, low-passed, with a delay/feedback echo. Lookahead scheduler (one timer,
      ~120 ms tick, 0.6 s ahead), pad voices persist and glide, so CPU stays light. Queen chapter = brighter mode, higher register;
-     hooks for K (king) and M (mixed) are in MODES.
+     King chapter = same pentatonic a fourth lower and a touch sparser (cosy); mixed boards = pentatonic + major 7th, a tone higher
+     (a little curious). Each mode changes only the note pool / register / density; tempo, pad and mix stay the same (pass B).
    Port note: the Android/iOS build needs native equivalents (see PORT-NOTES "Sound"). */
 (function(g){"use strict";
 var SFX_GAIN=0.17,MUSIC_GAIN=0.07,DUCK=0.25,BPM=66,STEP=60/BPM/2,LOOK=0.6,TICK=120;
-// chapter -> mode. base = R/B/N. Q = brighter (lydian-tinted pentatonic, a fifth higher). K / M: hooks (same as base for now).
-var MODES={base:{root:62,scale:[0,2,4,7,9],bright:0},Q:{root:69,scale:[0,2,4,6,7,9,11],bright:1},K:{root:57,scale:[0,2,4,7,9],bright:0},M:{root:62,scale:[0,2,3,5,7,9,10],bright:0}};
+// chapter -> mode. base = R/B/N. Q = brighter (lydian-tinted pentatonic, a fifth higher). K = lower + sparser. M = pent + maj7, a tone up. dens = note chance per step.
+var MODES={base:{root:62,scale:[0,2,4,7,9],bright:0},Q:{root:69,scale:[0,2,4,6,7,9,11],bright:1},K:{root:57,scale:[0,2,4,7,9],bright:0,dens:0.38},M:{root:64,scale:[0,2,4,7,9,11],bright:0,dens:0.45}};
 var CHORDS={I:[0,4,7],vi:[-3,0,4],IV:[-7,-3,0],V:[-5,-1,2]};
 var NEXT={I:["vi","IV","V","IV"],vi:["IV","IV","V","I"],IV:["V","I","I","vi"],V:["I","I","vi","IV"]};
 var A={ctx:null,created:0,sfx:true,music:true,unlocked:false,hidden:false,chapter:"R",running:false,errors:0,
@@ -70,7 +71,7 @@ function step(t){var M=mode(),sc=M.scale,n=sc.length;
   if(A._bar%8===0&&A._bar>0){if(--A._chordLeft<=0){A._chord=pick(NEXT[A._chord]);A._chordLeft=1+Math.floor(rnd()*2);padChord(t);}} // a chord lasts 8-16 bars (1-2 x 8)
   A._bar=(A._bar+1)%8; // 8 eighth-steps = one bar of 4 beats
   if(A._rest>0){A._rest--;return;}
-  if(rnd()<0.45){ // play a note: seeded random walk on the scale, pulled back to the middle, chord tones on the downbeat
+  if(rnd()<(M.dens||0.45)){ // play a note: seeded random walk on the scale, pulled back to the middle, chord tones on the downbeat
     var r=rnd(),d=r<0.18?-2:r<0.45?-1:r<0.55?0:r<0.82?1:2;A._deg=Math.max(0,Math.min(2*n,A._deg+d+(A._deg>n+3?-1:A._deg<n-3?1:0)));
     var oct=Math.floor(A._deg/n),midi=M.root+12*oct+sc[A._deg%n];
     if(A._bar===1){var ch=CHORDS[A._chord].map(function(x){return((x%12)+12)%12;}),pc=((midi-M.root)%12+12)%12,best=midi,bd=99;
@@ -87,7 +88,8 @@ function stopMusic(){A.running=false;if(A._timer){clearTimeout(A._timer);A._time
   A.musOut.gain.cancelScheduledValues(t);A.musOut.gain.setTargetAtTime(0.0001,t,0.15);padStop(t);}
 function unlock(){if(A.hidden)return;var c=ensure();if(!c)return;A.unlocked=true;var go=function(){try{startMusic();}catch(e){A.errors++;}};
   if(c.state!=="running"&&c.resume){var p=c.resume();if(p&&p.then)p.then(go,function(){});else go();}else go();}
-function onGesture(){unlock();}
+// first-tap unlock: guarded like every other entry point (a blocked / throwing AudioContext must never surface as an uncaught error)
+var onGesture=safe(function(){unlock();});
 var api={
  unlock:safe(unlock),play:safe(play),
  setSfx:safe(function(on){A.sfx=!!on;}),
