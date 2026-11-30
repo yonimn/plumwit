@@ -296,12 +296,16 @@ function nextKind(lv,tray,cur){const ks=kindsOf(lv),c=trayCounts(lv,tray);if(cur
 // Open = first level, or the level before it in play order is solved, or it is solved itself (a solved level is never locked).
 // C4: a level with a saved in-progress board (boardIds) is open too, so an old save can finish a board it started (e.g. N21, now L22). Never marks it solved.
 function isUnlocked(i,solvedIds,unlockAll,boardIds){return !!unlockAll||i===0||solvedIds.has(LEVELS[i].id)||solvedIds.has(LEVELS[i-1].id)||!!(boardIds&&boardIds.has(LEVELS[i].id));}
-// ids with a saved in-progress board (not a "cleared" tombstone)
-function boardIdsOf(prog){const o=new Set();const B=prog&&prog.boards;if(B)for(const[k,b]of Object.entries(B))if(b&&!b.cleared&&b.placed&&typeof b.placed==="object")o.add(k);return o;}
+// ids whose saved board may open the level (C5): not a "cleared" tombstone, at least 1 placed piece, and it FITS that level (boardFits: squares
+// inside the board, never on a number, kinds from the level's tray, counts = the tray; hint locks on answer squares). Non-fitting boards
+// open nothing; they are not deleted here (the load path, boardFor, already refits them to an empty board and keeps the hint state).
+function boardOpens(id,b){const lv=LEVELS.find(l=>l.id===id);return !!(lv&&b&&!b.cleared&&b.placed&&typeof b.placed==="object"&&Object.keys(b.placed).length>0&&boardFits(lv,b));}
+function boardIdsOf(prog){const o=new Set();const B=prog&&prog.boards;if(B)for(const[k,b]of Object.entries(B))if(boardOpens(k,b))o.add(k);return o;}
 // Continue / Play: the first open, unsolved level in play order (an old save may have a gap that the swap moved earlier); all solved -> L1.
 function continueTarget(solvedIds,unlockAll,boardIds){const i=LEVELS.findIndex((lv,j)=>isUnlocked(j,solvedIds,unlockAll,boardIds)&&!solvedIds.has(lv.id));return i<0?0:i;}
-// Win "Next": the next level in play order; after the last level, the done screen only when every level is solved, else the first unsolved open level.
-function nextTarget(cur,solvedIds,unlockAll,boardIds){if(cur+1<LEVELS.length)return cur+1;return LEVELS.every(l=>solvedIds.has(l.id))?"done":continueTarget(solvedIds,unlockAll,boardIds);}
+// Win "Next" (C5, Chief's rule): pack complete (every level solved, whichever was last, or a replay once complete) -> "done" (Finish -> done screen);
+// otherwise the next level in play order; after L50 with a gap, the first unsolved open level.
+function nextTarget(cur,solvedIds,unlockAll,boardIds){if(LEVELS.every(l=>solvedIds.has(l.id)))return "done";if(cur+1<LEVELS.length)return cur+1;return continueTarget(solvedIds,unlockAll,boardIds);}
 // Attack helpers for the always-on attack preview (L1-26).
 // attackSet: every square attacked by the placed pieces (pieces block lines, numbers don't).
 function attackSet(lv,placed){const out=new Set();for(const k in placed){const[r,c]=k.split(",").map(Number);for(const a of attacks(placed[k],r,c,lv.size,placed))out.add(a);}return out;}
@@ -429,7 +433,7 @@ function debugUsed(search,debug){if(!debug)return false;const Q=typeof search===
 function readDebugParams(search,debug){if(!debug)return{unlockAll:false,level:0,screen:null,state:null,hint:0};
   const Q=typeof search==="string"?new URLSearchParams(search):search;
   return{unlockAll:Q.get("unlock")==="all",level:+Q.get("level")||0,screen:Q.get("screen"),state:Q.get("state"),hint:+Q.get("hint")||0};}
-if(typeof module!=="undefined")module.exports={boardIdsOf,continueTarget,nextTarget,kindsOf,isMixed,chapterOf,trayCounts,nextKind,clashMsg,usesFocusMarks,SECTIONS,normSound,mergeSound,FOCUS_MARKS,boardFits,dotMode,clashText,isQuickTap,attackMarks,debugUsed,TAP_MS,BOARD_CAP,boardFor,setBoard,GAME_TITLE,attackSet,previewAttacks,clashLines,clueDots,clueState,hintKind,adReveal,hintFocusOf,FREE_HINT_LEVELS,attacks,evaluate,LEVELS,applyHint,isUnlocked,loadProgress,saveProgress,mergeProgress,STORE_KEY,OLD_KEY,isFirstOfPiece,KL_DEBUG,readDebugParams,initialBoard};
+if(typeof module!=="undefined")module.exports={boardOpens,boardIdsOf,continueTarget,nextTarget,kindsOf,isMixed,chapterOf,trayCounts,nextKind,clashMsg,usesFocusMarks,SECTIONS,normSound,mergeSound,FOCUS_MARKS,boardFits,dotMode,clashText,isQuickTap,attackMarks,debugUsed,TAP_MS,BOARD_CAP,boardFor,setBoard,GAME_TITLE,attackSet,previewAttacks,clashLines,clueDots,clueState,hintKind,adReveal,hintFocusOf,FREE_HINT_LEVELS,attacks,evaluate,LEVELS,applyHint,isUnlocked,loadProgress,saveProgress,mergeProgress,STORE_KEY,OLD_KEY,isFirstOfPiece,KL_DEBUG,readDebugParams,initialBoard};
 // ---- UI ----
 if(typeof document!=="undefined"){
 // The ONE place pieces are drawn. Inline SVG silhouettes (fill currentColor) so Android WebView never shows empty glyph boxes.
