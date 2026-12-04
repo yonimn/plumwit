@@ -1,0 +1,138 @@
+/* Knight Lights - Lantern Village v1 (Designer, 2026-12-04). Tokens from palette.css; self-made SVG art in kl-village-art.js. */
+.spk{width:1em;height:1em;display:inline-block;vertical-align:-.12em;color:var(--kl-lit)}
+.sparkpill{display:inline-flex;align-items:center;gap:4px;min-height:36px;padding:4px 12px 4px 9px;border-radius:var(--kl-radius-pill);
+  background:rgba(255,217,138,.10);box-shadow:inset 0 0 0 1.5px rgba(226,172,94,.55);color:var(--kl-lit);font-weight:900;font-size:15px;white-space:nowrap;flex:none}
+.sparkpill .spk{width:18px;height:18px;filter:drop-shadow(0 0 5px rgba(255,181,77,.8))}
+.sparkpill .spk-w{font-weight:700;font-size:13px;color:var(--kl-ink-soft)}
+/* level select: village card */
+.vcard{width:100%;display:flex;align-items:center;gap:12px;padding:8px 12px 8px 10px;border:0;border-radius:var(--kl-radius-lg);cursor:pointer;text-align:left;
+  background:linear-gradient(100deg,#1B2A33,#22303A 60%,#2A2A26);color:var(--kl-ink);box-shadow:inset 0 0 0 1.5px rgba(226,172,94,.45),var(--kl-shadow-sm);min-height:64px;flex:none}
+.vcard .vc-art{width:44px;height:52px;flex:none;display:flex;align-items:center;justify-content:center;filter:drop-shadow(0 0 10px rgba(255,159,46,.45))}
+.vcard .vc-lantern{width:36px;height:50px}
+.vcard .vc-txt{flex:1;display:flex;flex-direction:column;line-height:1.15;min-width:0}
+.vcard .vc-txt b{font-family:var(--kl-font-display);font-weight:700;font-size:19px;color:var(--kl-lit)}
+.vcard .vc-txt small{font-size:13px;color:var(--kl-ink-soft);font-weight:700}
+.vcard .vc-go{font-size:26px;color:var(--kl-ink-soft);line-height:1}
+/* village screen */
+#village{gap:10px}
+#village header h1{font-size:22px}
+.vtabs{display:flex;gap:8px;width:100%;flex:none}
+.vtab{flex:1 1 0;min-width:0;display:flex;align-items:center;justify-content:center;gap:6px;min-height:46px;border:0;border-radius:var(--kl-radius-pill);cursor:pointer;
+  background:var(--kl-card);color:var(--kl-ink-soft);font-weight:800;font-size:15px;box-shadow:inset 0 0 0 1.5px var(--kl-card-edge)}
+.vtab .pc svg{width:22px;height:22px;opacity:.75}
+.vtab small{font-size:12px;font-weight:800;opacity:.85}
+.vtab.on{color:var(--kl-lit);box-shadow:inset 0 0 0 2px var(--kl-brass),0 0 14px rgba(255,159,46,.25);background:linear-gradient(#2B3338,#22303A)}
+.vtab.on .pc svg{opacity:1}
+.vstage{position:relative;width:100%;aspect-ratio:360/300;border-radius:16px;overflow:hidden;flex:none;
+  box-shadow:0 0 0 2px #24160D,inset 0 0 0 2px var(--kl-brass),0 14px 34px rgba(0,0,0,.5)}
+.vstage svg.vscene{display:block;width:100%;height:100%}
+/* spot states inside the scene */
+.vo .vg-lit{opacity:0;transition:opacity .6s ease}
+.vo .vg-dark{opacity:1;transition:opacity .6s ease}
+.vo[data-lit="1"] .vg-lit{opacity:1}
+.vo[data-lit="1"] .vg-dark{opacity:0}
+.vg-pool{opacity:0;transition:opacity .6s ease}
+.vo[data-lit="1"] .vg-pool{opacity:1}
+.vo .st1{display:none}
+.vo[data-style="1"] .st0{display:none}
+.vo[data-style="1"] .st1{display:inline}
+.vo.just .vg-lit{animation:vgCatch .9s ease-out}
+@keyframes vgCatch{0%{opacity:0}35%{opacity:1;filter:brightness(1.6)}100%{opacity:1}}
+/* tap targets on the scene: >= 44px */
+.vspot{position:absolute;width:46px;height:46px;margin:-23px 0 0 -23px;border:0;border-radius:50%;background:transparent;cursor:pointer;padding:0;
+  display:flex;align-items:center;justify-content:center;-webkit-tap-highlight-color:transparent}
+.vspot .vs-cost{display:inline-flex;align-items:center;gap:2px;padding:3px 7px 3px 5px;border-radius:999px;font-size:12px;font-weight:900;color:#D9CBB0;
+  background:rgba(8,16,22,.78);box-shadow:inset 0 0 0 1.5px rgba(201,178,140,.55);transform:translateY(20px)}
+.vspot .vs-cost .spk{width:12px;height:12px;color:#C9B89C}
+.vspot.can .vs-cost{color:#2A1407;background:linear-gradient(#FFE3A6,#F0B35A);box-shadow:0 0 10px rgba(255,181,77,.7),inset 0 0 0 1.5px #FFF1C9}
+.vspot.can .vs-cost .spk{color:#7A3E0C}
+.vspot .vs-dot.lit{width:20px;height:20px;border-radius:50%;background:#2A1407;color:var(--kl-lit);display:flex;align-items:center;justify-content:center;transform:translateY(20px);box-shadow:0 0 0 1.5px #FFE7A8}
+.vspot .vs-dot.lit svg{width:13px;height:13px}
+.vspot.lit .vs-dot.lit{opacity:.85}
+.vspot.sel::before{content:"";position:absolute;inset:2px;border-radius:50%;border:2.5px solid #FFF1C9;box-shadow:0 0 0 2px rgba(42,20,7,.7),0 0 16px rgba(255,217,138,.8);animation:vsel 1.6s ease-in-out infinite}
+@keyframes vsel{50%{transform:scale(1.08)}}
+.vspot:focus-visible{outline:3px solid var(--kl-hint-ring);outline-offset:1px}
+/* villager */
+.vvillager{position:absolute;width:44px;height:44px;pointer-events:none;filter:drop-shadow(0 0 10px rgba(255,181,77,.55)) drop-shadow(0 3px 2px rgba(0,0,0,.6));animation:varrive .8s ease-out both}
+.vvillager .pc svg{width:44px;height:44px}
+.vvillager.at-gate{left:15%;top:62%}
+.vvillager.at-chapel{left:47%;top:66%}
+@keyframes varrive{from{opacity:0;transform:translateY(8px) scale(.8)}to{opacity:1;transform:none}}
+/* panel */
+.vpanel{width:100%;padding:12px 14px;flex:none}
+.vpanel p{margin:0}
+.vp-hint{font-size:16px;font-weight:800;color:var(--kl-ink)}
+.vp-sub{margin-top:4px!important;font-size:13px;color:var(--kl-ink-soft);font-weight:700}
+.vp-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.vp-top h2{margin:0;font-family:var(--kl-font-display);font-size:20px;color:var(--kl-lit)}
+.vp-state{font-size:12px;font-weight:900;letter-spacing:.04em;text-transform:uppercase;padding:3px 9px;border-radius:999px;color:var(--kl-ink-soft);box-shadow:inset 0 0 0 1.5px var(--kl-card-edge)}
+.vp-state.lit{color:#2A1407;background:linear-gradient(#FFE3A6,#F0B35A)}
+.vp-styles{display:flex;gap:8px;margin-top:10px}
+.vstyle{flex:1 1 0;min-width:0;display:flex;align-items:center;justify-content:center;gap:7px;min-height:46px;border:0;border-radius:12px;cursor:pointer;
+  background:rgba(255,231,190,.06);color:var(--kl-ink);font-weight:800;font-size:14px;box-shadow:inset 0 0 0 1.5px var(--kl-card-edge)}
+.vstyle.on{box-shadow:inset 0 0 0 2.5px var(--kl-lit);color:var(--kl-lit)}
+.vstyle-sw{width:20px;height:20px;border-radius:50%;flex:none;box-shadow:inset 0 0 0 1.5px rgba(0,0,0,.4)}
+.sw-g-lampL-0,.sw-g-lampR-0,.sw-g-door-0{background:radial-gradient(circle at 40% 35%,#FFF6D8,#FFD27A 55%,#C98A3E)}
+.sw-g-lampL-1,.sw-g-lampR-1,.sw-g-door-1{background:radial-gradient(circle at 40% 35%,#FFD9A0,#F08A3C 60%,#B8412A)}
+.sw-g-winL-0,.sw-g-winR-0{background:linear-gradient(135deg,#F6C35A 50%,#D9583C 50%)}
+.sw-g-winL-1,.sw-g-winR-1{background:linear-gradient(135deg,#3FA7A0 50%,#3E6FB8 50%)}
+.vp-actions{display:flex;flex-direction:column;align-items:center;gap:6px;margin-top:10px}
+.vp-light{min-width:200px;display:inline-flex;align-items:center;justify-content:center;gap:6px}
+.vp-light .spk{color:currentColor}
+.vp-light[disabled]{opacity:.5;cursor:default;box-shadow:none;filter:grayscale(.4)}
+.vp-msg{margin-top:8px!important;text-align:center;font-weight:800;color:var(--kl-lit)}
+.vp-msg .vp-pc svg{width:22px;height:22px;vertical-align:-6px}
+/* story */
+.vstory{width:100%;padding:12px 14px;flex:none;background:linear-gradient(120deg,#2B2119,#22262A)}
+.vs-kick{font-size:12px;font-weight:900;letter-spacing:.06em;text-transform:uppercase;color:var(--kl-brass)}
+.vstory p{margin:6px 0 8px;font-family:var(--kl-font-display);font-style:italic;font-size:16px;line-height:1.35;color:var(--kl-ink)}
+.vs-keep{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--kl-ink-soft)}
+.vs-keep b{color:var(--kl-lit)}
+.vs-keep-ico svg{width:26px;height:26px;display:block}
+/* later districts */
+.vlater{width:100%;flex:none;text-align:center;padding:4px 0 calc(8px + env(safe-area-inset-bottom))}
+.vl-h{margin:0 0 6px;font-size:13px;color:var(--kl-ink-soft);font-weight:700}
+.vl-row{display:flex;flex-wrap:wrap;justify-content:center;gap:6px}
+.vl-item{display:inline-flex;align-items:center;gap:5px;padding:5px 10px 5px 6px;border-radius:999px;font-size:12px;font-weight:800;color:#8E9AA0;background:rgba(255,255,255,.03);box-shadow:inset 0 0 0 1px rgba(255,255,255,.08)}
+.vl-ico .pc svg{width:18px;height:18px;opacity:.45;filter:grayscale(.6)}
+/* win cue under the win banner */
+.kl-wincue{width:100%;display:flex;flex-direction:row;align-items:center;justify-content:center;gap:8px;flex:none}
+.wc-earn{display:inline-flex;align-items:center;gap:4px;font-weight:900;font-size:17px;color:var(--kl-lit);text-shadow:0 0 10px rgba(255,159,46,.7);animation:varrive .5s ease-out both}
+.wc-earn .spk{width:20px;height:20px}
+.wc-btn{position:relative;flex:1 1 auto;min-width:0;min-height:48px;gap:8px;justify-content:center;padding-left:10px;padding-right:10px}
+.wc-earn{flex:none;padding:4px 10px;border-radius:999px;background:rgba(255,217,138,.10);box-shadow:inset 0 0 0 1.5px rgba(226,172,94,.55)}
+.wc-dot{position:absolute;top:-3px;right:6px;width:12px;height:12px;border-radius:50%;background:#FFB54D;box-shadow:0 0 0 2px #14202A,0 0 10px #FFB54D}
+.wc-btn.afford{box-shadow:inset 0 0 0 2px var(--kl-lit),0 0 14px rgba(255,181,77,.35)}
+.wc-btn .vc-lantern{width:22px;height:30px}
+.wc-btn .wc-spk{min-height:28px;padding:2px 9px 2px 7px;font-size:13px}
+.wc-note{font-size:12px;color:var(--kl-ink-soft);font-weight:700}
+#done .row{gap:10px;flex-wrap:wrap}
+.vg-flies circle{animation:vfly 3.4s ease-in-out infinite}
+@keyframes vfly{50%{opacity:.25}}
+@media (prefers-reduced-motion:reduce){.vo .vg-lit,.vo .vg-dark,.vg-pool{transition:none}.vo.just .vg-lit,.vspot.sel::before,.vvillager,.wc-earn,.vg-flies circle{animation:none}}
+@media (max-width:340px){.vcard .vc-txt b{font-size:17px}.vtab{font-size:14px}}
+
+/* village header: keep the title on one line at 320-390 px */
+#village header{gap:8px}
+#village header h1{white-space:nowrap;font-size:21px;min-width:0}
+#village header .ghost{padding-left:12px;padding-right:12px;flex:none}
+/* spot markers: a small ring on the object itself; price chip tucked under it (dark spots only) */
+.vspot .vs-cost{transform:translateY(17px);padding:2px 6px 2px 4px;font-size:11px}
+.vspot .vs-dot.lit{transform:translate(16px,16px);width:17px;height:17px;opacity:.9}
+/* no ring on every dark spot (it covered the objects); the price chip marks a dark spot, a gold ring marks the selected one */
+.vspot.can:not(.lit) .vs-cost{outline:0}
+/* style preview on a dark spot: show the lit look faintly so the chosen look is visible before spending */
+.vo[data-preview="1"] .vg-lit{opacity:.92}
+.vo[data-preview="1"] .vg-dark{opacity:.08}
+.vspot.sel::before{inset:3px}
+@media (max-width:360px){#village header h1{font-size:19px}}
+
+@media (max-width:340px){.vcard{gap:8px;padding-right:8px}.vcard .vc-txt b{font-size:16px}.vcard .vc-spk .spk-w{display:none}.vcard .vc-art{width:34px}.vcard .vc-lantern{width:28px}}
+/* done screen: two equal-width stacked buttons */
+#done .row #doneVillage,#done .row #toSelect{flex:1 1 100%;max-width:280px}
+
+/* win moment: the tray is empty after a solve; hide it so the Sparks row fits 360x640 without scrolling */
+.kl-won #game #tray{display:none}
+.wc-btn>span{white-space:nowrap}
+@media (max-width:380px){.wc-btn{font-size:15px;gap:6px}.wc-btn .vc-lantern{width:18px;height:25px}.wc-btn .wc-spk{padding:2px 8px 2px 6px;font-size:12px}}
+@media (max-width:340px){#village header{gap:6px}#village header h1{font-size:17px}#village header .ghost{padding-left:10px;padding-right:10px}#village header .sparkpill{padding:4px 9px 4px 7px;font-size:14px}}
