@@ -243,6 +243,7 @@ header h1{margin:0;font-size:var(--kl-fs-header);font-weight:800;flex:1;text-ali
 <section class="screen" id="select">
  <header><span class="hdr-spacer"></span><div class="hero"><div class="g pc" style="color:inherit" id="heroG"></div><h2 id="gameTitle"></h2></div><button class="ghost round" id="help1" aria-label="How to play">?</button></header>
  <button class="vcard" id="selVillage" type="button"></button>
+ <div class="card dcard hidden" id="selDaily"></div>
  <div id="sections" style="width:100%;display:flex;flex-direction:column;gap:var(--kl-space-3)"></div>
  <p class="foot" id="selfoot"></p>
  <div class="row"><button class="primary" id="play">Play</button></div>
@@ -403,13 +404,14 @@ const STORE_KEY="kl-progress-v1",OLD_KEY="kl-rook-solved",BOARD_CAP=30;
 // sound (pass A): {sfx,music} default ON; each switch carries its own time so two tabs merge per switch (newer wins).
 function normSound(x){x=x&&typeof x==="object"?x:{};return{sfx:x.sfx!==false,music:x.music!==false,sfxT:+x.sfxT||0,musicT:+x.musicT||0};}
 function mergeSound(a,b){a=normSound(a);b=normSound(b);return{sfx:a.sfxT>=b.sfxT?a.sfx:b.sfx,sfxT:Math.max(a.sfxT,b.sfxT),music:a.musicT>=b.musicT?a.music:b.music,musicT:Math.max(a.musicT,b.musicT)};}
-function emptyProgress(){return{solved:[],hints:0,hintsByLevel:{},introSeen:false,boards:{},adHints:0,sound:normSound(),village:{lit:{}}};}
-function capBoards(b){const ids=Object.keys(b);if(ids.length<=BOARD_CAP)return b;const keep=ids.sort((x,y)=>(b[y].t||0)-(b[x].t||0)).slice(0,BOARD_CAP);const o={};for(const k of keep)o[k]=b[k];return o;}
+function emptyProgress(){return{solved:[],hints:0,hintsByLevel:{},introSeen:false,boards:{},adHints:0,sound:normSound(),village:{lit:{}},stars:{},daily:{done:{},pick:{}}};}
+// stale daily boards (older than yesterday) are always dropped, so they never use up the 30 board slots
+function capBoards(b){b=dropStaleDaily(b);const ids=Object.keys(b);if(ids.length<=BOARD_CAP)return b;const keep=ids.sort((x,y)=>(b[y].t||0)-(b[x].t||0)).slice(0,BOARD_CAP);const o={};for(const k of keep)o[k]=b[k];return o;}
 function normalizeProgress(p){if(!p||typeof p!=="object")return emptyProgress();
   const boards={};if(p.boards&&typeof p.boards==="object")for(const[k,v]of Object.entries(p.boards))if(v&&typeof v==="object")boards[k]={...v};
   if(p.board&&typeof p.board==="object"&&p.board.id&&!boards[p.board.id]){const{id,...rest}=p.board;boards[id]={...rest,t:p.boardT||1};}
   return{solved:Array.isArray(p.solved)?p.solved.slice():[],hints:p.hints||0,hintsByLevel:p.hintsByLevel&&typeof p.hintsByLevel==="object"?{...p.hintsByLevel}:{},introSeen:!!p.introSeen,
-    boards:capBoards(boards),adHints:p.adHints||0,sound:normSound(p.sound),village:normVillage(p.village)};}
+    boards:capBoards(boards),adHints:p.adHints||0,sound:normSound(p.sound),village:normVillage(p.village),stars:normStars(p.stars),daily:normDaily(p.daily)};}
 function mergeProgress(local,stored){const s=normalizeProgress(stored),l=normalizeProgress(local);
   const solved=[...new Set(s.solved.concat(l.solved))];
   const hints=Math.max(l.hints||0,s.hints||0);
@@ -419,7 +421,7 @@ function mergeProgress(local,stored){const s=normalizeProgress(stored),l=normali
   const boards={};for(const k of new Set(Object.keys(s.boards).concat(Object.keys(l.boards)))){const a=l.boards[k],b=s.boards[k];boards[k]=!b?a:!a?b:((a.t||0)>=(b.t||0)?a:b);}
   for(const id of solved)if(boards[id]&&!boards[id].cleared)boards[id]={cleared:true,t:boards[id].t||0};
   const adHints=Math.max(l.adHints||0,s.adHints||0);
-  return{solved,hints,hintsByLevel,introSeen,boards:capBoards(boards),adHints,sound:mergeSound(l.sound,s.sound),village:mergeVillage(l.village,s.village)};}
+  return{solved,hints,hintsByLevel,introSeen,boards:capBoards(boards),adHints,sound:mergeSound(l.sound,s.sound),village:mergeVillage(l.village,s.village),stars:mergeStars(l.stars,s.stars),daily:mergeDaily(l.daily,s.daily)};}
 // boardFor: the saved board for a level ({id,placed,locked,tray}) or null; setBoard(prog,id,null) leaves a "cleared" tombstone.
 // A saved board must still fit its level (levels can change between builds, e.g. the 2026-11-29 polish added clues to B16/N24/N25):
 // every piece on the board, not on a number, of the level's type; pieces on board + tray = the level's pieces; hint-locked pieces on solution squares.
@@ -429,11 +431,11 @@ function boardFits(lv,b){if(!lv)return true;const n=lv.size,cnt={},sol=new Set(l
   for(const t of b.tray||[]){if(!lv.pieces[t])return false;cnt[t]=(cnt[t]||0)+1;}
   return Object.keys(lv.pieces).every(t=>(cnt[t]||0)===lv.pieces[t])&&(b.locked||[]).every(k=>k in b.placed&&sol.has(k));}
 function boardFor(prog,id){const b=prog&&prog.boards&&prog.boards[id];if(!(b&&!b.cleared&&b.placed))return null;const hs=b.hs?{...b.hs}:{free:0,ad:0};
-  const lv=typeof LEVELS!=="undefined"?LEVELS.find(l=>l.id===id):null;
+  const lv=typeof LEVELS!=="undefined"?LEVELS.find(l=>l.id===(String(id).startsWith("daily:")?String(id).split(":")[2]:id)):null;
   if(!boardFits(lv,b))return{id,placed:{},locked:[],tray:freshTray(lv),hs,refit:true};
   return{id,placed:b.placed,locked:b.locked||[],tray:b.tray||[],hs};}
 function setBoard(prog,id,b,now){prog.boards=prog.boards||{};const t=now||Date.now();
-  prog.boards[id]=b?{placed:{...b.placed},locked:[...(b.locked||[])],tray:[...(b.tray||[])],...(b.hs&&(b.hs.free||b.hs.ad||b.hs.point)?{hs:{...b.hs}}:{}),t}:{cleared:true,t};prog.boards=capBoards(prog.boards);}
+  prog.boards[id]=b?{placed:{...b.placed},locked:[...(b.locked||[])],tray:[...(b.tray||[])],...(b.hs&&(b.hs.free||b.hs.ad||b.hs.point||b.hs.m)?{hs:{...b.hs}}:{}),t}:{cleared:true,t};prog.boards=capBoards(prog.boards);}
 function loadProgress(ls){let p=null;
   try{p=JSON.parse(ls.getItem(STORE_KEY)||"null");}catch(e){}
   if(!p||typeof p!=="object"){p=emptyProgress();
@@ -443,7 +445,7 @@ function loadProgress(ls){let p=null;
   return p;}
 function saveProgress(ls,prog){try{let stored=null;try{stored=JSON.parse(ls.getItem(STORE_KEY)||"null");}catch(e){}
     const merged=mergeProgress(prog,stored);
-    for(const k of["solved","hints","hintsByLevel","introSeen","boards","adHints","sound","village"])prog[k]=merged[k];delete prog.board;delete prog.boardT;delete prog.freeChapterUsed;
+    for(const k of["solved","hints","hintsByLevel","introSeen","boards","adHints","sound","village","stars","daily"])prog[k]=merged[k];delete prog.board;delete prog.boardT;delete prog.freeChapterUsed;
     ls.setItem(STORE_KEY,JSON.stringify(merged));}catch(e){}}
 function freshTray(lv){const tray=[];for(const p of"QRBNK")for(let j=0;j<(lv.pieces[p]||0);j++)tray.push(p);return tray;}
 function parseState(state,placed,tray){if(!state)return;for(const tok of state.split(",")){if(!tok)continue;const p=tok[0],[r,c]=tok.slice(1).split("-");const k=tray.indexOf(p);if(k>=0){tray.splice(k,1);placed[r+","+c]=p;}}}
@@ -451,7 +453,7 @@ function initialBoard(lv,state,storedBoard){let placed={},tray=freshTray(lv),loc
   if(state){parseState(state,placed,tray);return{placed,tray,locked};}
   if(storedBoard&&storedBoard.id===lv.id){placed={...storedBoard.placed};tray=[...storedBoard.tray];locked=new Set(storedBoard.locked||[]);return{placed,tray,locked};}
   return{placed,tray,locked};}
-const KL_DEBUG = true; // set false / strip for release
+const KL_DEBUG = false; // set false / strip for release
 // true when a debug/review param is actually in the URL (shows the corner DEBUG tag)
 function debugUsed(search,debug){if(!debug)return false;const Q=typeof search==="string"?new URLSearchParams(search):search;return["unlock","level","screen","state","hint","name"].some(k=>Q.has(k));}
 function readDebugParams(search,debug){if(!debug)return{unlockAll:false,level:0,screen:null,state:null,hint:0};
@@ -463,7 +465,8 @@ function readDebugParams(search,debug){if(!debug)return{unlockAll:false,level:0,
 // Spent Sparks are DERIVED from the lit village spots, so the balance is always earned - spent and two tabs can never double-spend.
 const SPARK_CLEAR=10,SPARK_WALL=15;
 const sparkValueOf=lv=>lv&&lv.wall?SPARK_WALL:SPARK_CLEAR;
-function sparksEarned(solvedIds){const s=solvedIds instanceof Set?solvedIds:new Set(solvedIds||[]);let n=0;for(const lv of LEVELS)if(s.has(lv.id))n+=sparkValueOf(lv);return n;}
+function sparksEarned(solvedIds,stars,daily){const s=solvedIds instanceof Set?solvedIds:new Set(solvedIds||[]);let n=0;for(const lv of LEVELS){if(s.has(lv.id)){n+=sparkValueOf(lv);if(stars&&stars[lv.id]===3)n+=SPARK_STAR3;}}
+  if(daily&&daily.done&&typeof daily.done==="object")n+=SPARK_DAILY*Object.keys(daily.done).filter(k=>parseDay(k)).length;return n;}
 const VILLAGE_DISTRICTS=[
  {id:"gate",name:"Gate Lane",piece:"R",chapter:"Rook",levels:"Levels 1\u201310",
   story:"For a hundred years the Rook watched the gate in the dark. Lantern by lantern, the lane remembers the way home.",keepsake:"Brass key"},
@@ -498,7 +501,7 @@ function mergeVillage(a,b){a=normVillage(a);b=normVillage(b);const lit={};
   for(const k of new Set(Object.keys(a.lit).concat(Object.keys(b.lit)))){const x=a.lit[k],y=b.lit[k];lit[k]=!x?y:!y?x:((x.t||0)>=(y.t||0)?x:y);}
   return{lit};}
 function sparksSpent(village){const v=normVillage(village);let n=0;for(const k of Object.keys(v.lit))n+=SPOT_BY_ID[k].cost;return n;}
-function sparksBalance(prog){return Math.max(0,sparksEarned(prog&&prog.solved)-sparksSpent(prog&&prog.village));}
+function sparksBalance(prog){return Math.max(0,sparksEarned(prog&&prog.solved,prog&&prog.stars,prog&&prog.daily)-sparksSpent(prog&&prog.village));}
 const spotLit=(prog,id)=>!!normVillage(prog&&prog.village).lit[id];
 const spotStyle=(prog,id)=>{const l=normVillage(prog&&prog.village).lit[id];return l?l.s:0;};
 function districtProgress(prog,d){const spots=VILLAGE_SPOTS.filter(s=>s.d===d),lit=spots.filter(s=>spotLit(prog,s.id)).length;return{lit,total:spots.length,complete:lit===spots.length};}
@@ -510,7 +513,50 @@ function lightSpot(prog,id,style,now){const sp=SPOT_BY_ID[id];if(!sp)return{ok:f
 // restyleSpot: free look change on a lit spot (cosmetic only).
 function restyleSpot(prog,id,style,now){const sp=SPOT_BY_ID[id];if(!sp||!sp.styles)return false;const v=normVillage(prog.village);if(!v.lit[id])return false;
   const maxS=sp.styles.length-1;v.lit[id]={s:Math.max(0,Math.min(maxS,Math.floor(+style)||0)),t:now||Date.now()};prog.village=v;return true;}
-if(typeof module!=="undefined")module.exports={boardOpens,boardIdsOf,continueTarget,nextTarget,kindsOf,isMixed,chapterOf,trayCounts,nextKind,clashMsg,usesFocusMarks,SECTIONS,normSound,mergeSound,FOCUS_MARKS,boardFits,dotMode,clashText,isQuickTap,attackMarks,debugUsed,TAP_MS,BOARD_CAP,boardFor,setBoard,GAME_TITLE,attackSet,previewAttacks,clashLines,clueDots,clueState,hintKind,adReveal,hintFocusOf,FREE_HINT_LEVELS,attacks,evaluate,LEVELS,applyHint,isUnlocked,loadProgress,saveProgress,mergeProgress,STORE_KEY,OLD_KEY,isFirstOfPiece,KL_DEBUG,readDebugParams,initialBoard,SPARK_CLEAR,SPARK_WALL,sparkValueOf,sparksEarned,VILLAGE_DISTRICTS,VILLAGE_SPOTS,SPOT_BY_ID,normVillage,mergeVillage,sparksSpent,sparksBalance,spotLit,spotStyle,districtProgress,lightSpot,restyleSpot};
+// ---- Daily puzzle + stars (Designer/Engineer, 2026-12-09; brief briefs/knight-lights-retention-strategy.md v2 section 2) ----
+// Sparks stay EARN-ONLY (never sold, never spent on hints). Two new sources, both DERIVED from saved facts so old saves and two tabs stay safe:
+//   daily puzzle: +SPARK_DAILY the first time each calendar day's puzzle is solved (counted from prog.daily.done, one entry per local day)
+//   3 stars on a level: +SPARK_STAR3 once per level (counted from prog.stars[id]===3 on a solved level). Replays add nothing else.
+const SPARK_DAILY=20,SPARK_STAR3=5;
+let KL_CLOCK=()=>new Date();            // tests swap it with setClock()
+function setClock(f){KL_CLOCK=f||(()=>new Date());}
+const pad2=n=>(n<10?"0":"")+n;
+function dayStr(d){return d.getFullYear()+"-"+pad2(d.getMonth()+1)+"-"+pad2(d.getDate());}   // LOCAL calendar day, YYYY-MM-DD
+const todayStr=()=>dayStr(KL_CLOCK());
+function parseDay(str){const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(String(str));if(!m)return null;const y=+m[1],mo=+m[2],d=+m[3],t=new Date(y,mo-1,d);return t.getFullYear()===y&&t.getMonth()===mo-1&&t.getDate()===d?t:null;}
+function addDays(str,n){const t=parseDay(str);if(!t)return str;t.setDate(t.getDate()+n);return dayStr(t);}
+// 32-bit FNV-1a + avalanche: the same date always gives the same number
+function hashDay(str){let h=2166136261;for(let i=0;i<str.length;i++){h^=str.charCodeAt(i);h=Math.imul(h,16777619)>>>0;}
+  h^=h>>>15;h=Math.imul(h,2246822507)>>>0;h^=h>>>13;h=Math.imul(h,3266489909)>>>0;h^=h>>>16;return h>>>0;}
+// the daily pool = the levels this player has unlocked (in level order); once 6+ are open the three tutorial boards are left out
+function dailyPool(ids){return ids.length>=6?ids.slice(3):ids.slice();}
+function pickDaily(day,ids){const pool=dailyPool(ids);return pool.length?pool[hashDay(day)%pool.length]:null;}
+function normStars(x){const o={};if(x&&typeof x==="object"&&!Array.isArray(x))for(const[k,v]of Object.entries(x)){const n=Math.floor(+v);if(n>=1&&n<=3&&LEVELS.some(l=>l.id===k))o[k]=n;}return o;}
+function mergeStars(a,b){a=normStars(a);b=normStars(b);const o={...a};for(const[k,v]of Object.entries(b))o[k]=Math.max(o[k]||0,v);return o;}
+// prog.daily = {done:{"YYYY-MM-DD":{t,l}}, pick:{"YYYY-MM-DD":levelId}} (pick is pinned the first time a day's card is shown, only the 8 newest days are kept)
+function normDaily(d){const done={},pick={};
+  if(d&&typeof d==="object"){
+    if(d.done&&typeof d.done==="object"&&!Array.isArray(d.done))for(const[k,x]of Object.entries(d.done)){if(!parseDay(k))continue;done[k]={t:(x&&+x.t)||0,l:x&&typeof x.l==="string"?x.l:""};}
+    if(d.pick&&typeof d.pick==="object"&&!Array.isArray(d.pick)){const ks=Object.keys(d.pick).filter(k=>parseDay(k)&&LEVELS.some(l=>l.id===d.pick[k])).sort().slice(-8);for(const k of ks)pick[k]=d.pick[k];}}
+  return{done,pick};}
+function mergeDaily(a,b){a=normDaily(a);b=normDaily(b);const done={...b.done};for(const[k,v]of Object.entries(a.done))if(!done[k]||(v.t&&(!done[k].t||v.t<done[k].t)))done[k]=v;
+  const all={...a.pick,...b.pick},pick={};for(const k of Object.keys(all).sort().slice(-8))pick[k]=all[k];return{done,pick};}
+// calendar/run numbers. Nothing here ever goes down because a day was missed: "month" and "best" only count lit days, "run" is just a nice number.
+function dailyStats(done,today){const days=Object.keys(done||{}).filter(k=>parseDay(k)).sort(),set=new Set(days),month=today.slice(0,7);
+  let m=0;for(const d of days)if(d.slice(0,7)===month)m++;
+  let run=0,c=set.has(today)?today:addDays(today,-1);while(set.has(c)){run++;c=addDays(c,-1);}
+  let best=0,st=0,prev=null;for(const d of days){st=(prev&&addDays(prev,1)===d)?st+1:1;if(st>best)best=st;prev=d;}
+  return{total:days.length,month:m,run,best,doneToday:set.has(today)};}
+function dropStaleDaily(b){const keep=addDays(todayStr(),-1),o={};for(const[k,v]of Object.entries(b)){if(k.startsWith("daily:")){const d=k.split(":")[1];if(!parseDay(d)||d<keep)continue;}o[k]=v;}return o;}
+// stars: 3 = no hint taps and tidy placing, 2 = one slip (one hint tap, or lots of re-placing), 1 = solved.
+// "Tidy" = at most 2 x pieces + 2 placements by the player (hint-placed pieces are not the player's placements; take-backs are free).
+const levelPieces=lv=>{let n=0;for(const k in lv.pieces)n+=lv.pieces[k];return n;};
+function starsFor(lv,hintTaps,moves){const slips=(hintTaps||0)+((moves||0)>levelPieces(lv)*2+2?1:0);return slips===0?3:slips===1?2:1;}
+// applyStars: keeps the best result (a replay can only raise it). An old solved level with no record counts as 1 star.
+function applyStars(prog,lv,n,wasSolved){prog.stars=normStars(prog.stars);const prev=prog.stars[lv.id]||(wasSolved?1:0),best=Math.max(prev,n);prog.stars[lv.id]=best;
+  return{n,prev,best,improved:best>prev,bonus:best===3&&prev<3?SPARK_STAR3:0};}
+function starsOf(prog,id){return normStars(prog&&prog.stars)[id]||((prog&&Array.isArray(prog.solved)&&prog.solved.includes(id))?1:0);}
+if(typeof module!=="undefined")module.exports={capBoards,SPARK_DAILY,SPARK_STAR3,setClock,dayStr,todayStr,parseDay,addDays,hashDay,dailyPool,pickDaily,normStars,mergeStars,normDaily,mergeDaily,dailyStats,dropStaleDaily,starsFor,applyStars,starsOf,levelPieces,boardOpens,boardIdsOf,continueTarget,nextTarget,kindsOf,isMixed,chapterOf,trayCounts,nextKind,clashMsg,usesFocusMarks,SECTIONS,normSound,mergeSound,FOCUS_MARKS,boardFits,dotMode,clashText,isQuickTap,attackMarks,debugUsed,TAP_MS,BOARD_CAP,boardFor,setBoard,GAME_TITLE,attackSet,previewAttacks,clashLines,clueDots,clueState,hintKind,adReveal,hintFocusOf,FREE_HINT_LEVELS,attacks,evaluate,LEVELS,applyHint,isUnlocked,loadProgress,saveProgress,mergeProgress,STORE_KEY,OLD_KEY,isFirstOfPiece,KL_DEBUG,readDebugParams,initialBoard,SPARK_CLEAR,SPARK_WALL,sparkValueOf,sparksEarned,VILLAGE_DISTRICTS,VILLAGE_SPOTS,SPOT_BY_ID,normVillage,mergeVillage,sparksSpent,sparksBalance,spotLit,spotStyle,districtProgress,lightSpot,restyleSpot};
 // ---- UI ----
 if(typeof document!=="undefined"){
 // The ONE place pieces are drawn. Inline SVG silhouettes (fill currentColor) so Android WebView never shows empty glyph boxes.
@@ -605,12 +651,47 @@ function showSelect(){const host=$("sections");host.innerHTML="";
     card.innerHTML="<h3>"+(S.icons?'<span class="icons">'+S.icons.map(pieceHTML).join("")+"</span>":pieceHTML(S.t))+S.name+' <span class="rng">Levels '+(idx[0]+1)+"–"+(idx[idx.length-1]+1)+"</span></h3>";
     const g=document.createElement("div");g.className="grid";
     for(const i of idx){const b=document.createElement("button"),done=solvedSet.has(LEVELS[i].id),open=unlocked(i);
-      b.className="tile"+(open?"":" locked");b.innerHTML=(i+1)+"<small>"+(done?ICO.check:open?"":ICO.lock)+"</small>";
-      b.setAttribute("aria-label","Level "+(i+1)+(done?" solved":open?"":" locked"));if(open)b.onclick=()=>start(i);g.appendChild(b);}
+      const sn=done?starsOf(prog,LEVELS[i].id):0;b.className="tile"+(open?"":" locked");b.innerHTML=(i+1)+"<small>"+(done?starsHTML(sn):open?"":ICO.lock)+"</small>";
+      b.setAttribute("aria-label","Level "+(i+1)+(done?" solved, "+sn+(sn===1?" star":" stars"):open?"":" locked"));if(open)b.onclick=()=>start(i);g.appendChild(b);}
     card.appendChild(g);host.appendChild(card);}
-  $("selfoot").textContent="Solve a level to unlock the next."+(prog.hints?" Hints used: "+prog.hints+".":"");
-  renderSelectVillageCard();
+  $("selfoot").textContent="Solve a level to unlock the next. Stars: 3 for no hints and tidy placing."+(prog.hints?" Hints used: "+prog.hints+".":"");
+  renderSelectVillageCard();renderDailyCard();
   show("select");}
+// -- stars, daily card (2026-12-09) --
+const STAR_PATH='M12 2.5l2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.3 6.1 20.6l1.3-6.6L2.5 9.4l6.6-.8z';
+function starsHTML(n,cls){let h='<span class="kls'+(cls?" "+cls:"")+'" aria-hidden="true">';for(let i=1;i<=3;i++)h+='<svg class="'+(i<=n?"on":"")+'" viewBox="0 0 24 24"><path d="'+STAR_PATH+'"/></svg>';return h+"</span>";}
+// the status line is visually hidden during the win moment, so the stars live in the Sparks cue under the banner
+function starsRow(){const r=winInfo&&!winInfo.daily&&winInfo.stars;if(!r)return "";
+  let x=starsHTML(r.n,"big");if(r.improved&&r.prev>0)x+='<span class="nb">New best</span>';else if(r.best>r.n)x+='<span class="nb">Best '+r.best+'\u2605</span>';if(r.bonus)x+='<span class="nb">+'+r.bonus+' bonus</span>';
+  return '<div class="wc-stars" role="img" aria-label="'+r.n+(r.n===1?" star":" stars")+(r.improved&&r.prev>0?", new best":"")+'">'+x+'</div>';}
+function solvedLine(){if(dailyDate)return "Daily puzzle solved! "+ICO.spark;const r=winInfo&&winInfo.stars;
+  return "Solved! "+(r?'<span class="sr-only">'+r.n+(r.n===1?" star":" stars")+(r.bonus?", +"+r.bonus+" Sparks bonus":"")+". </span>":"")+ICO.spark;}
+const MONTHS=["January","February","March","April","May","June","July","August","September","October","November","December"];
+let dcOpen=false,dcShownDay=null;
+// the day's puzzle is pinned the first time the card is shown (so unlocking levels later today never changes it)
+function dailyLevelFor(day){prog.daily=normDaily(prog.daily);const D=prog.daily;let id=D.pick[day];
+  if(!id||!LEVELS.some(l=>l.id===id)){const ids=LEVELS.filter((l,i)=>isUnlocked(i,solvedSet,false,boardIdsOf(prog))).map(l=>l.id);id=pickDaily(day,ids);if(!id)return null;D.pick[day]=id;prog.daily=normDaily(D);save();}
+  return id;}
+function calendarHTML(today,done){const t=parseDay(today),y=t.getFullYear(),m=t.getMonth(),first=new Date(y,m,1).getDay(),dim=new Date(y,m+1,0).getDate();
+  let h='<div class="cal-h">'+MONTHS[m]+" "+y+'</div><div class="cal-g">'+["S","M","T","W","T","F","S"].map(x=>'<i class="cal-w" aria-hidden="true">'+x+"</i>").join("");
+  for(let i=0;i<first;i++)h+='<i class="cal-e"></i>';
+  for(let d=1;d<=dim;d++){const ds=y+"-"+pad2(m+1)+"-"+pad2(d),on=!!done[ds];h+='<span class="cal-d'+(on?" on":"")+(ds===today?" today":"")+'" aria-label="'+MONTHS[m]+" "+d+(on?", lantern lit":"")+'">'+(on?SPARK_ICO:d)+"</span>";}
+  return h+"</div>";}
+function renderDailyCard(){const c=$("selDaily");if(!c)return;
+  if(!prog.introSeen){c.classList.add("hidden");return;}
+  const today=todayStr();dcShownDay=today;const D=normDaily(prog.daily),st=dailyStats(D.done,today),id=st.doneToday?(D.pick[today]||(D.done[today]&&D.done[today].l)||null):dailyLevelFor(today),lv=id?LEVELS.find(l=>l.id===id):null;
+  if(!lv){c.classList.add("hidden");return;}c.classList.remove("hidden");
+  const mid=st.doneToday?"Today\u2019s lantern is lit":"Level "+(LEVELS.indexOf(lv)+1)+" \u00B7 "+lv.title;
+  const right=st.doneToday?'<span class="dc-done">'+ICO.check+'<span>Done</span></span>':'<button type="button" class="primary dc-play" id="dcPlay">Play <span class="dc-plus">+'+SPARK_DAILY+SPARK_ICO+'</span></button>';
+  const bits=[st.month?'<span><b>'+st.month+'</b> lit in '+MONTHS[parseDay(today).getMonth()]+'</span>':'<span>Light the first one in '+MONTHS[parseDay(today).getMonth()]+'</span>'];if(st.run>=2)bits.push('<span><b>'+st.run+'</b> days in a row</span>');
+  c.innerHTML='<div class="dc-top"><span class="dc-ico" aria-hidden="true">'+miniLantern()+'</span><div class="dc-txt"><b>Daily puzzle</b><small>'+mid+'</small></div>'+right+'</div>'
+   +'<div class="dc-stats">'+bits.join('<i aria-hidden="true">\u00B7</i>')+'<button type="button" class="ghost dc-cal" id="dcCal" aria-expanded="'+(dcOpen?"true":"false")+'">Calendar '+(dcOpen?"\u2303":"\u2304")+'</button></div>'
+   +'<div class="dc-calwrap'+(dcOpen?"":" hidden")+'" id="dcCalBox">'+calendarHTML(today,D.done)+'<p class="dc-note">A lit day is a keepsake. Skipped days are just empty: nothing is lost.'+(st.best>=2?" Longest run: "+st.best+" days.":"")+'</p></div>';
+  const pb=$("dcPlay");if(pb)pb.onclick=startDaily;
+  $("dcCal").onclick=()=>{dcOpen=!dcOpen;renderDailyCard();};}
+function startDaily(){const day=todayStr(),id=dailyLevelFor(day);if(!id)return;start(LEVELS.findIndex(l=>l.id===id),undefined,{daily:day});}
+// a new local day while the level list is open: show the new day's puzzle without waiting for a tap
+setInterval(()=>{if($("select").classList.contains("on")&&dcShownDay&&todayStr()!==dcShownDay)showSelect();},20000);
 function playNext(){start(continueTarget(solvedSet,unlockAll,boardIdsOf(prog)));}
 // -- in-page confirm (never window.confirm) --
 let cfAction=null;
@@ -638,23 +719,25 @@ function showNewPiece(t){const demo=NEW_PIECE_DEMO[t];$("npKick").textContent=de
 $("npOk").onclick=()=>$("newpiece").classList.add("hidden");
 $("newpiece").onclick=e=>{if(e.target===$("newpiece"))$("newpiece").classList.add("hidden");};
 // -- game --
-let note="",hoverKey=null,focusKey=null,press=null,noteTimer=0,hs={free:0,ad:0},winFor=null,selKind=null; // selKind: mixed trays only, the chip that is selected // winFor: level id whose win sequence already played
+let note="",hoverKey=null,focusKey=null,press=null,noteTimer=0,hs={free:0,ad:0},winFor=null,starFor=null,dailyDate=null,dailyWon=null,winInfo=null,selKind=null; // selKind: mixed trays only, the chip that is selected // winFor: level id whose win sequence already played
 function flashNote(t){note=t;clearTimeout(noteTimer);noteTimer=setTimeout(()=>{if(note===t&&$("game").classList.contains("on")){note="";render();}},2500);}
 let startingFromBoot=false;
-function start(i,state){
+function start(i,state,opts){
+  dailyDate=(opts&&opts.daily)||null;
   // First-time Title → Levels → a level: show the intro once, then start that level (QA r3 F3).
   if(!prog.introSeen&&state==null&&!startingFromBoot){pendingStart=i;openIntro("level");return;}
-  cur=i;winFor=null;sparkWinFor=null;if(window.KLWin)KLWin.reset();const lv=LEVELS[i],t=chapterOf(lv);AU("setChapter",t);
-  const sb=boardFor(prog,lv.id);hs=sb?{...sb.hs}:{free:0,ad:0};
+  cur=i;winFor=null;sparkWinFor=null;starFor=null;dailyWon=null;winInfo=null;if(window.KLWin)KLWin.reset();const lv=LEVELS[i],t=chapterOf(lv);AU("setChapter",t);
+  const sb=boardFor(prog,boardKey(lv));hs=sb?{...sb.hs}:{free:0,ad:0};
   const init=initialBoard(lv,state,sb);placed=init.placed;tray=init.tray;sel=null;locked=init.locked;selKind=isMixed(lv)?nextKind(lv,tray,null):null;flashKey=null;note="";hoverKey=null;focusKey=null;press=null;
-  $("lvnum").textContent="Level "+(i+1);$("title").textContent=lv.title;$("tip").textContent=lv.tip;show("game");render();
+  $("lvnum").textContent=dailyDate?"Daily":"Level "+(i+1);$("title").textContent=lv.title;$("tip").textContent=lv.tip;show("game");render();
   // new-piece popup at the first level of bishop, knight, queen, king and the first mixed board (the rook is taught by the intro)
   const restoring=!!(!state&&Object.keys(init.placed).length);
-  if(i>0&&isFirstOfPiece(i)&&!solvedSet.has(lv.id)&&!state&&!restoring)showNewPiece(t);}
-function persistBoard(lv,ev){const was=boardFor(prog,lv.id);
+  if(i>0&&isFirstOfPiece(i)&&!solvedSet.has(lv.id)&&!state&&!restoring&&!dailyDate)showNewPiece(t);}
+const boardKey=lv=>dailyDate?"daily:"+dailyDate+":"+lv.id:lv.id;
+function persistBoard(lv,ev){const bk=boardKey(lv),was=boardFor(prog,bk);
   const has=!ev.solved&&(Object.keys(placed).length>0||locked.size>0||hs.free>0||hs.ad>0);
-  const now=has?{id:lv.id,placed:{...placed},locked:[...locked],tray:[...tray],hs:{free:0,ad:0,...hs}}:null;
-  if(JSON.stringify(now)!==JSON.stringify(was&&{...was,hs:{free:0,ad:0,...was.hs}}))setBoard(prog,lv.id,now);}
+  const now=has?{id:bk,placed:{...placed},locked:[...locked],tray:[...tray],hs:{free:0,ad:0,...hs}}:null;
+  if(JSON.stringify(now)!==JSON.stringify(was&&{...was,hs:{free:0,ad:0,...was.hs}}))setBoard(prog,bk,now);}
 // would-be attacks of the next tray piece from square k (press-and-hold on touch, hover with a mouse); classes only, no re-render
 function setPreview(k,force){if(k===hoverKey&&k!=null&&!force)return;const b=$("board");for(const e of b.querySelectorAll(".pv,.pvsrc")){e.classList.remove("pv","pvsrc");const g=e.querySelector(".ghostpc");if(g)g.remove();}
   hoverKey=k;const lv=LEVELS[cur];if(k==null||!tray.length||(isMixed(lv)&&!trayCounts(lv,tray)[selKind])||placed[k]||k in lv.clues||evaluate(lv,placed).solved)return;
@@ -681,7 +764,7 @@ function render(){const lv=LEVELS[cur],n=lv.size,ev=evaluate(lv,placed),b=$("boa
         const pre=clueSnap(lv,placed);let snd=null;
         if(placed[k]){tray.push(placed[k]);delete placed[k];sel=null;if(focusKey===k)focusKey=null;snd="remove";if(mixed)selKind=nextKind(lv,tray,selKind);}
           else if(mixed){const j=tray.indexOf(selKind);if(j>=0){placed[k]=tray.splice(j,1)[0];focusKey=k;snd="place";selKind=nextKind(lv,tray,selKind);}} // mixed: the selected chip's kind; auto-select the next kind when it runs out
-          else{if(sel===null&&tray.length)sel=0;if(sel!==null){placed[k]=tray.splice(sel,1)[0];sel=null;focusKey=k;snd="place";}}render();if(snd)moveSound(lv,pre,snd);};}
+          else{if(sel===null&&tray.length)sel=0;if(sel!==null){placed[k]=tray.splice(sel,1)[0];sel=null;focusKey=k;snd="place";}}if(snd==="place")hs={...hs,m:(hs.m||0)+1};render();if(snd)moveSound(lv,pre,snd);};}
     b.appendChild(d);}
   const tr=$("tray");tr.innerHTML="";tr.classList.toggle("mixed",mixed);tr.classList.toggle("many",mixed&&kindsOf(lv).length>=4); // 4-5 chips: narrower chips so one row fits 320px
   // mixed trays: one chip per kind with its count; selected chip highlighted (aria-pressed). Single-kind levels keep the one-button-per-piece tray.
@@ -691,18 +774,20 @@ function render(){const lv=LEVELS[cur],n=lv.size,ev=evaluate(lv,placed),b=$("boa
   else tray.forEach((t,i)=>{const p=document.createElement("button");p.className="tp"+(i===sel?" sel":"");p.innerHTML=pieceHTML(t);
     p.setAttribute("aria-label",PIECE_NAME[t]);p.onclick=()=>{sel=sel===i?null:i;note="";render();};tr.appendChild(p);});
   // WIN MOMENT (skin/win.js): ripple from the last placed piece, board glow, banner with Next. Plays once per solve; re-renders settle.
-  if(ev.solved&&!solvedSet.has(lv.id)){solvedSet.add(lv.id);prog.solved=[...solvedSet];sparkWinFor=lv.id;} // C4: before the win banner label (first-time L50 = "Finish")
-  if(ev.solved&&window.KLWin){const wo={origin:focusKey,sub:"Level "+(cur+1)+" \u00B7 "+lv.title,nextLabel:nextTarget(cur,solvedSet,unlockAll,boardIdsOf(prog))==="done"?"Finish":"Next",onNext:()=>$("next").click(),after:$("status")};
+  if(ev.solved&&dailyDate&&dailyWon!==dailyDate){dailyWon=dailyDate;const D=normDaily(prog.daily),first=!D.done[dailyDate];if(first){D.done[dailyDate]={t:Date.now(),l:lv.id};prog.daily=D;}winInfo={daily:true,first};}
+  if(ev.solved&&!dailyDate&&starFor!==lv.id){starFor=lv.id;const was=solvedSet.has(lv.id),r=applyStars(prog,lv,starsFor(lv,(hs.free||0)+(hs.ad||0),hs.m||0),was);winInfo={first:!was,stars:r};}
+  if(ev.solved&&!dailyDate&&!solvedSet.has(lv.id)){solvedSet.add(lv.id);prog.solved=[...solvedSet];sparkWinFor=lv.id;} // C4: before the win banner label (first-time L50 = "Finish")
+  if(ev.solved&&window.KLWin){const wo={origin:focusKey,title:dailyDate?"Day complete!":undefined,sub:"Level "+(cur+1)+" \u00B7 "+lv.title,nextLabel:dailyDate?"Done":nextTarget(cur,solvedSet,unlockAll,boardIdsOf(prog))==="done"?"Finish":"Next",onNext:()=>$("next").click(),after:$("status")};
     if(winFor!==lv.id){winFor=lv.id;KLWin.play(b,wo);}else KLWin.settle(b,wo);}
   persistBoard(lv,ev);save();
   syncWinCue(ev.solved);
   const st=$("status");st.className=ev.solved?"win":"";
-  if(ev.solved)st.innerHTML="Solved! "+ICO.spark;
+  if(ev.solved)st.innerHTML=solvedLine();
   else st.textContent=note?note:ev.hit.size?clashMsg(lv,placed,ev.hit):
     tray.length&&mixed?"Tap a square to place a "+nm+". Tap a piece to take it back.":
     tray.length?(sel!==null?"Now tap a square for this "+nm+".":"Tap a square to place a "+nm+". Tap a "+nm+" again to take it back."):"All placed: check the numbers.";
   $("next").classList.toggle("hidden",!ev.solved);$("hint").classList.toggle("hidden",ev.solved);$("hintLabel").textContent=hintLabel();
-  $("next").textContent=nextTarget(cur,solvedSet,unlockAll,boardIdsOf(prog))==="done"?"Finish":"Next";
+  $("next").textContent=dailyDate?"Done":nextTarget(cur,solvedSet,unlockAll,boardIdsOf(prog))==="done"?"Finish":"Next";
   if(hoverKey&&!placed[hoverKey])setPreview(hoverKey,true);else hoverKey=null;}
 function hint(){const lv=LEVELS[cur];if(evaluate(lv,placed).solved)return;const kind=hintKind(cur,hs);
   // Rewarded placeholder: always player-started Yes/No, never auto-plays. The real build plays kl_rewarded_hint / kl_rewarded_reveal2 on Yes.
@@ -720,9 +805,9 @@ function applyDebugHints(k){for(let h=k;h>0;h--){const lv=LEVELS[cur];if(evaluat
   note="Hint: this "+PIECE_NAME[mv.t]+" is right, so it stays put."+(mv.removed.length?" Took back "+mv.removed.length+" clashing piece"+(mv.removed.length>1?"s":"")+".":"");}render();}
 $("hint").onclick=hint; // REWARDED-AD SPOT: the "ad" branch of hint(); no interstitials anywhere in the prototype.
 function showDone(){$("donehints").textContent=prog.hints?"Hints used: "+prog.hints+".":"No hints used!";show("done");}
-$("next").onclick=()=>{const t=nextTarget(cur,solvedSet,unlockAll,boardIdsOf(prog));if(t==="done")showDone();else start(t);};
+$("next").onclick=()=>{if(dailyDate){showSelect();return;}const t=nextTarget(cur,solvedSet,unlockAll,boardIdsOf(prog));if(t==="done")showDone();else start(t);};
 // Restart clears the pieces but keeps this level's hint state (a Restart never refills free hints)
-function doRestart(){const lv=LEVELS[cur];locked=new Set();if(boardFor(prog,lv.id)){setBoard(prog,lv.id,hs.free||hs.ad?{placed:{},locked:[],tray:freshTray(lv),hs}:null);save();}start(cur);}
+function doRestart(){const lv=LEVELS[cur];locked=new Set();hs={...hs,m:0};const bk=boardKey(lv);if(boardFor(prog,bk)){setBoard(prog,bk,hs.free||hs.ad?{placed:{},locked:[],tray:freshTray(lv),hs}:null);save();}start(cur,undefined,dailyDate?{daily:dailyDate}:undefined);}
 $("restart").onclick=()=>{if(Object.keys(placed).length&&!evaluate(LEVELS[cur],placed).solved)askConfirm("Clear the board and start this level again?","Restart",doRestart);else doRestart();};
 // '‹ Levels' never loses work: every level's board in progress is saved (prog.boards[id]) and comes back when you reopen it.
 $("tPlay").onclick=()=>{if(!prog.introSeen)openIntro("play");else playNext();};$("tLevels").onclick=showSelect;
@@ -733,11 +818,11 @@ const sparkPill=(n,cls)=>'<span class="sparkpill'+(cls?' '+cls:'')+'">'+SPARK_IC
 let villageReturn="select",vDistrict="gate",vSel=null,vPreviewStyle=null,vMsg="",sparkWinFor=null;
 const districtOf=id=>VILLAGE_DISTRICTS.find(d=>d.id===id);
 function laterStrip(){return '<p class="vl-h">More of the village is still dark</p><div class="vl-row">'+VILLAGE_LATER.map(d=>'<span class="vl-item"><span class="vl-ico">'+(d.piece==="M"?'<span class="pc">'+((typeof KL_PIECE_SVG!=="undefined"&&KL_PIECE_SVG.N)||"")+'</span>':pieceHTML(d.piece))+'</span>'+d.name+'</span>').join("")+'</div>';}
-function renderSelectVillageCard(){const c=$("selVillage");if(!c)return;const bal=sparksBalance(prog),lit=VILLAGE_SPOTS.filter(s=>spotLit(prog,s.id)).length;
+function renderSelectVillageCard(){const c=$("selVillage");if(!c)return;const bal=sparksBalance(prog),lit=VILLAGE_SPOTS.filter(s=>spotLit(prog,s.id)).length,ready=VILLAGE_SPOTS.filter(s=>!spotLit(prog,s.id)&&bal>=s.cost).length;
   c.innerHTML='<span class="vc-art" aria-hidden="true">'+miniLantern()+'</span>'
-   +'<span class="vc-txt"><b>Lantern Village</b><small>'+lit+' of '+VILLAGE_SPOTS.length+' lit</small></span>'
+   +'<span class="vc-txt"><b>Lantern Village</b><small>'+lit+'/'+VILLAGE_SPOTS.length+' lit'+(ready?' \u00B7 <span class="vc-ready">'+ready+' ready</span>':'')+'</small></span>'
    +sparkPill(bal,"vc-spk")+'<span class="vc-go" aria-hidden="true">&#8250;</span>';
-  c.setAttribute("aria-label","Lantern Village, "+bal+" Sparks, "+lit+" of "+VILLAGE_SPOTS.length+" lit");}
+  c.setAttribute("aria-label","Lantern Village, "+bal+" Sparks, "+lit+" of "+VILLAGE_SPOTS.length+" lit"+(ready?", "+ready+" ready to light":""));}
 function miniLantern(){return '<svg viewBox="0 0 40 56" class="vc-lantern" aria-hidden="true"><circle cx="20" cy="6" r="3.5" fill="none" stroke="url(#vgBrass)" stroke-width="2"/><path d="M7 20 Q20 9 33 20 Z" fill="url(#vgBrass)" stroke="#3A2416" stroke-width="1.2"/><rect x="9" y="20" width="22" height="24" fill="url(#vgGlass)" stroke="#3A2416" stroke-width="1.2"/><path d="M20 26 C24 30 24.5 34 23 37 C22 38.6 20 39.5 20 39.5 C20 39.5 18 38.6 17 37 C15.5 34 16 30 20 26 Z" fill="#FFF6DC"/><rect x="7" y="44" width="26" height="3.5" rx="1" fill="url(#vgBrass)"/></svg>';}
 function openVillage(from){villageReturn=from||"select";vSel=null;vPreviewStyle=null;vMsg="";renderVillage();show("village");}
 function closeVillage(){
@@ -755,11 +840,12 @@ function renderVillage(){const bal=sparksBalance(prog);
   for(const sp of VILLAGE_SPOTS.filter(s=>s.d===vDistrict)){const lit=spotLit(prog,sp.id);
     for(const g of svg.querySelectorAll('.vo[data-spot="'+sp.id+'"]')){g.dataset.lit=lit?"1":"0";
       let st=lit?spotStyle(prog,sp.id):0;if(vSel===sp.id&&vPreviewStyle!=null)st=vPreviewStyle;g.dataset.style=String(st);
-      if(!lit&&vSel===sp.id&&vPreviewStyle!=null)g.dataset.preview="1";else delete g.dataset.preview;}
+      if(!lit&&vSel===sp.id&&vPreviewStyle!=null)g.dataset.preview="1";else delete g.dataset.preview;
+      if(!lit&&bal>=sp.cost)g.dataset.can="1";else delete g.dataset.can;}
     const btn=document.createElement("button");btn.type="button";btn.className="vspot"+(lit?" lit":"")+(vSel===sp.id?" sel":"")+(!lit&&bal>=sp.cost?" can":"");
     btn.style.left=sp.x+"%";btn.style.top=sp.y+"%";btn.dataset.spot=sp.id;
     const off=' style="transform:translate('+(sp.cx||0)+'px,'+(sp.cy||0)+'px)"';
-    btn.innerHTML=lit?'<span class="vs-dot lit" aria-hidden="true"'+off+'>'+ICO.check+'</span>':'<span class="vs-cost"'+off+'>'+SPARK_ICO+sp.cost+'</span>';
+    btn.innerHTML=lit?'':'<span class="vs-cost"'+off+'>'+SPARK_ICO+sp.cost+'</span>';
     btn.setAttribute("aria-label",sp.name+(lit?", lit":", dark, "+sp.cost+" Sparks"));btn.setAttribute("aria-pressed",vSel===sp.id?"true":"false");
     btn.onclick=()=>{vSel=sp.id;vPreviewStyle=null;vMsg="";renderVillage();};stage.appendChild(btn);}
   // villager: the district's piece moves in when the district is fully lit
@@ -775,7 +861,8 @@ function keepsakeSVG(d){return d==="gate"
   :'<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 3 L27 12 L16 29 L5 12 Z" fill="#3FA7A0" stroke="#E2AC5E" stroke-width="2" stroke-linejoin="round"/><path d="M5 12 H27 M16 3 V29" stroke="#E2AC5E" stroke-width="1.4"/></svg>';}
 function renderVPanel(){const p=$("vPanel"),bal=sparksBalance(prog),D=districtOf(vDistrict);
   if(!vSel){const dp=districtProgress(prog,vDistrict);
-    p.innerHTML='<p class="vp-hint">'+(dp.complete?D.name+' is fully lit.':'Tap a dark spot to choose what to light next.')+'</p><p class="vp-sub">Solve levels to earn Sparks. A first clear gives '+SPARK_CLEAR+', a wall gives '+SPARK_WALL+'.</p>'+(vMsg?'<p class="vp-msg">'+vMsg+'</p>':'');return;}
+    const rd=VILLAGE_SPOTS.filter(s=>s.d===vDistrict&&!spotLit(prog,s.id)&&bal>=s.cost).length;
+    p.innerHTML='<p class="vp-hint">'+(dp.complete?D.name+' is fully lit.':rd?'Glowing spots are ready: you can light '+rd+' now.':'Tap a dark spot to choose what to light next.')+'</p><p class="vp-sub">Sparks: '+SPARK_CLEAR+' for a first clear ('+SPARK_WALL+' on a wall), +'+SPARK_STAR3+' for a first 3-star finish, +'+SPARK_DAILY+' for each day\u2019s puzzle.</p>'+(vMsg?'<p class="vp-msg">'+vMsg+'</p>':'');return;}
   const sp=SPOT_BY_ID[vSel],lit=spotLit(prog,sp.id),styles=sp.styles||null;
   const curStyle=vPreviewStyle!=null?vPreviewStyle:(lit?spotStyle(prog,sp.id):0);
   let h='<div class="vp-top"><h2>'+sp.name+'</h2><span class="vp-state'+(lit?" lit":"")+'">'+(lit?"Lit":"Dark")+'</span></div>';
@@ -806,10 +893,11 @@ function syncWinCue(solved){let cue=document.getElementById("klWinCue");
   if(!solved){if(cue)cue.remove();return;}
   const banner=document.getElementById("klWinBanner");if(!banner)return;
   if(!cue){cue=document.createElement("div");cue.id="klWinCue";cue.className="kl-wincue";banner.insertAdjacentElement("afterend",cue);}
-  const lv=LEVELS[cur],earned=sparkWinFor===lv.id,bal=sparksBalance(prog),afford=VILLAGE_SPOTS.some(s=>!spotLit(prog,s.id)&&bal>=s.cost);
+  const lv=LEVELS[cur];let earn=0;if(winInfo){if(winInfo.daily){if(winInfo.first)earn=SPARK_DAILY;}else{if(winInfo.first)earn+=sparkValueOf(lv);if(winInfo.stars&&winInfo.stars.bonus)earn+=winInfo.stars.bonus;}}
+  const earned=earn>0,bal=sparksBalance(prog),afford=VILLAGE_SPOTS.some(s=>!spotLit(prog,s.id)&&bal>=s.cost);
   // one row only, so the win moment fits 360x640 without scrolling: "+10" earned chip, then the village button with the balance
-  cue.innerHTML=(earned?'<span class="wc-earn" aria-label="Earned '+sparkValueOf(lv)+' Sparks">+'+sparkValueOf(lv)+' '+SPARK_ICO+'</span>':'')
-    +'<button type="button" class="secondary wc-btn'+(afford?' afford':'')+'" id="wcVillage">'+miniLantern()+'<span>Light the village</span>'+sparkPill(bal,"wc-spk")+(afford?'<span class="wc-dot" aria-hidden="true"></span>':'')+'</button>';
+  cue.innerHTML=starsRow()+'<div class="wc-row">'+(earned?'<span class="wc-earn" aria-label="Earned '+earn+' Sparks">+'+earn+' '+SPARK_ICO+'</span>':'')
+    +'<button type="button" class="secondary wc-btn'+(afford?' afford':'')+'" id="wcVillage">'+miniLantern()+'<span>Light the village</span>'+sparkPill(bal,"wc-spk")+(afford?'<span class="wc-dot" aria-hidden="true"></span>':'')+'</button></div>';
   $("wcVillage").onclick=()=>openVillage("game");}
 // debug/review params are read only when KL_DEBUG is true (see readDebugParams). Debug setup never calls save() or counts hints.
 suppressSave=true;startingFromBoot=true;
